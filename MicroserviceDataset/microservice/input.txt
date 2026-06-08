@@ -1,44 +1,39 @@
 # SYSTEM DESCRIPTION:
-This system is a comprehensive microservices demonstration platform built with Java Spring Boot and Spring Cloud technologies, designed to showcase modern distributed system architecture patterns and practices. The system implements a simple e-commerce scenario with three core business microservices (Order, Customer, and Catalog) supported by infrastructure services including Eureka for service discovery, Zuul for API gateway functionality, and Turbine for monitoring aggregation. The platform is containerized using Docker and can be deployed via Docker Compose or Vagrant, making it accessible for developers, architects, and students learning microservices patterns. The system incorporates resilience patterns with Hystrix circuit breakers, load balancing with Ribbon, and consumer-driven contract testing to ensure service compatibility.
+This is a comprehensive microservices demonstration system built with Java Spring Boot and Spring Cloud technologies, designed for educational purposes as a companion to a microservices architecture book. The system implements a simple e-commerce domain with three core business microservices (Order, Customer, and Catalog) supported by infrastructure services including Eureka for service discovery, Zuul for API gateway routing, and Turbine for metrics aggregation. It demonstrates key microservices patterns such as service discovery, load balancing with Ribbon, circuit breakers with Hystrix, and consumer-driven contract testing, and can be deployed using Docker containers with orchestration via Docker Compose or Vagrant for easy setup and experimentation.
 
 # USER STORIES:
-1. As a developer, I want to view all available items in the catalog so that I can see what products are offered.
-2. As a developer, I want to search for specific items in the catalog so that I can find products by name or criteria.
-3. As a developer, I want to view detailed information about a specific catalog item so that I can see its properties and pricing.
-4. As a developer, I want to create new items in the catalog so that I can add products to the system.
-5. As a developer, I want to update existing catalog items so that I can modify product information.
-6. As a developer, I want to delete items from the catalog so that I can remove discontinued products.
-7. As a developer, I want to view all registered customers so that I can see the customer base.
-8. As a developer, I want to view detailed information about a specific customer so that I can access their profile data.
-9. As a developer, I want to create new customer records so that I can register new users.
-10. As a developer, I want to update customer information so that I can maintain accurate customer data.
-11. As a developer, I want to delete customer records so that I can remove inactive accounts.
-12. As a developer, I want to view all orders in the system so that I can monitor order activity.
-13. As a developer, I want to view detailed information about a specific order so that I can see order contents and status.
-14. As a developer, I want to create new orders so that I can process customer purchases.
-15. As a developer, I want to add multiple items to an order so that customers can purchase multiple products.
-16. As a developer, I want the order service to automatically validate customer information so that only valid customers can place orders.
-17. As a developer, I want the order service to automatically validate catalog items so that only existing products can be ordered.
-18. As a developer, I want to access all services through a single entry point so that I have unified API access.
-19. As a system administrator, I want to monitor service health through Eureka so that I can see which services are running.
-20. As a system administrator, I want to view service registration status so that I can verify service discovery is working.
-21. As a system administrator, I want to monitor Hystrix circuit breaker metrics so that I can track service resilience.
-22. As a system administrator, I want to view consolidated Hystrix metrics through Turbine so that I can monitor system-wide resilience.
-23. As a system administrator, I want to access the Hystrix dashboard so that I can visualize circuit breaker status.
-24. As a developer, I want services to automatically load balance requests so that I can distribute traffic efficiently.
-25. As a developer, I want circuit breakers to protect against cascading failures so that the system remains stable when dependencies fail.
-26. As a developer, I want to run services in Docker containers so that I can deploy consistently across environments.
-27. As a developer, I want to use Docker Compose to orchestrate all services so that I can start the entire system easily.
-28. As a developer, I want to run the system in a Vagrant VM so that I can have a complete isolated environment.
-29. As a developer, I want to run individual microservices standalone for testing so that I can develop and test in isolation.
-30. As a developer, I want to use service stubs during testing so that I can test without external dependencies.
-31. As a developer, I want consumer-driven contract tests so that I can ensure service compatibility.
-32. As a developer, I want REST API endpoints for all business entities so that I can integrate with external systems.
-33. As a developer, I want web-based user interfaces for each service so that I can interact with services through a browser.
-34. As a developer, I want template-based HTML rendering so that I can provide user-friendly interfaces.
-35. As a developer, I want automatic service discovery so that services can find each other dynamically.
-36. As a developer, I want configuration externalization so that I can manage service settings centrally.
-37. As a developer, I want build automation through Maven so that I can compile and package services consistently.
-38. As a developer, I want automated CI/CD pipeline integration so that I can deploy changes automatically.
-39. As a developer, I want comprehensive integration tests so that I can verify end-to-end functionality.
-40. As a developer, I want monitoring capabilities built into the system so that I can observe runtime behavior and performance.
+1. As a developer, I want to run the entire microservices system locally using Docker Compose so that I can experiment with microservices patterns.
+2. As a developer, I want to run the system in a Vagrant VM so that I can have an isolated development environment.
+3. As a system administrator, I want to access the Eureka service registry dashboard so that I can monitor service registration and discovery.
+4. As a user, I want to access all microservices through a single entry point so that I don't need to know individual service URLs.
+5. As a customer, I want to view a list of available catalog items so that I can see what products are available for purchase.
+6. As a customer, I want to search for specific items in the catalog so that I can find products I'm interested in.
+7. As a customer, I want to view detailed information about a specific catalog item so that I can make informed purchasing decisions.
+8. As an administrator, I want to add new items to the catalog so that customers can purchase new products.
+9. As a customer, I want to view my customer profile information so that I can verify my account details.
+10. As an administrator, I want to manage customer information so that customer records are accurate and up-to-date.
+11. As a customer, I want to create new orders so that I can purchase items from the catalog.
+12. As a customer, I want to view my order history so that I can track my past purchases.
+13. As a customer, I want to view details of a specific order so that I can see what items I purchased.
+14. As an administrator, I want to view all orders in the system so that I can manage order fulfillment.
+15. As a developer, I want the Order service to automatically discover Customer and Catalog services so that services can communicate without hardcoded URLs.
+16. As a developer, I want load balancing between multiple instances of services so that the system can handle increased load.
+17. As a developer, I want circuit breaker protection on service calls so that failures in one service don't cascade to others.
+18. As a developer, I want to monitor Hystrix metrics so that I can understand service health and performance.
+19. As a developer, I want to view a Hystrix dashboard so that I can visualize circuit breaker status and metrics.
+20. As a developer, I want to aggregate metrics from multiple services using Turbine so that I can have a centralized monitoring view.
+21. As a developer, I want to run individual microservices in standalone mode for testing so that I can develop and test services independently.
+22. As a developer, I want to use service stubs during testing so that I can test services without dependencies on other services.
+23. As a developer, I want consumer-driven contract tests so that I can ensure service interfaces remain compatible.
+24. As a developer, I want the Order service to gracefully handle Customer service failures so that orders can still be processed when possible.
+25. As a developer, I want the Order service to fail fast when the Catalog service is unavailable so that users get immediate feedback.
+26. As a developer, I want all services to register with Eureka automatically so that service discovery works without manual configuration.
+27. As a developer, I want HTTP requests to be routed through Zuul so that there's a consistent API gateway pattern.
+28. As a developer, I want Spring Data REST endpoints so that CRUD operations are automatically available for domain entities.
+29. As a developer, I want web interfaces for each service so that I can interact with services through a browser.
+30. As a developer, I want Docker containers for each service so that deployment is consistent across environments.
+31. As a system operator, I want to scale individual services independently so that I can handle varying loads on different parts of the system.
+32. As a developer, I want Maven build automation so that I can easily compile and package all services.
+33. As a developer, I want integration tests for web interfaces so that I can ensure the UI works correctly.
+34. As a developer, I want repository tests so that I can verify data persistence works correctly.
+35. As a developer, I want automated builds through GitHub Actions so that code quality is maintained.

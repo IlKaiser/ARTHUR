@@ -1,34 +1,34 @@
 # SYSTEM DESCRIPTION:
-QBike is a microservices-based ride-sharing platform specifically designed for electric bikes in congested urban environments, serving as an alternative to traditional ride-hailing services during peak traffic hours. The system enables electric bike drivers to publish their location and availability while allowing passengers to submit real-time trip requests with pickup and destination points, which are then automatically matched by the platform's intelligent matching algorithm. Built using Spring Cloud microservices architecture with domain-driven design principles, the platform includes user management, intention matching, order processing, position tracking, and API gateway services, all orchestrated through Docker containers and supported by Redis, MySQL, RabbitMQ, and distributed tracing capabilities. The system targets urban commuters seeking flexible transportation solutions during rush hours when traditional vehicles face traffic congestion.
+QBike is a ride-hailing platform specifically designed for electric bikes operating in congested urban areas during peak hours. The system connects electric bike drivers with passengers who need transportation, leveraging the agility of electric bikes to navigate through heavy traffic more efficiently than traditional cars. Built as a microservices architecture using Spring Cloud, the platform handles real-time driver location tracking, passenger ride requests, automated driver-passenger matching, order management with state machine workflows, and distributed tracing for system monitoring. The system serves both drivers who want to offer rides and passengers seeking quick transportation during rush hours in busy cities.
 
 # USER STORIES:
-1. As a driver, I want to register my account so that I can start offering electric bike rides.
-2. As a driver, I want to update my current location so that passengers can find me nearby.
-3. As a driver, I want to set my availability status so that the system knows when I'm ready to accept rides.
-4. As a driver, I want to receive ride requests from nearby passengers so that I can earn income.
-5. As a driver, I want to accept or decline ride requests so that I can choose which trips to take.
-6. As a driver, I want to view passenger pickup and destination locations so that I can plan my route.
-7. As a driver, I want to update my status when I pick up a passenger so that the system tracks the trip progress.
-8. As a driver, I want to mark a trip as completed so that I can receive payment and become available for new rides.
-9. As a passenger, I want to register my account so that I can request electric bike rides.
-10. As a passenger, I want to submit a trip request with pickup and destination locations so that I can get transportation.
-11. As a passenger, I want the system to automatically match me with nearby available drivers so that I don't have to search manually.
-12. As a passenger, I want to see which driver has been assigned to me so that I can identify them at pickup.
-13. As a passenger, I want to track my driver's location in real-time so that I know when they will arrive.
-14. As a passenger, I want to confirm my intention to take a ride so that the booking process can proceed.
-15. As a passenger, I want to modify my trip destination during the ride so that I can adapt to changing plans.
-16. As a passenger, I want to rate my driver after the trip so that I can provide feedback on the service quality.
-17. As a system administrator, I want to monitor all active drivers' locations so that I can optimize the matching algorithm.
-18. As a system administrator, I want to view ride matching statistics so that I can analyze platform performance.
-19. As a system administrator, I want to track order states and transitions so that I can ensure proper workflow execution.
-20. As a system administrator, I want to monitor system health through distributed tracing so that I can identify and resolve issues.
-21. As a system, I want to calculate optimal driver-passenger matches based on proximity so that wait times are minimized.
-22. As a system, I want to handle driver unavailability gracefully so that passengers can be matched with alternative drivers.
-23. As a system, I want to maintain driver position data in real-time so that matching accuracy is maximized.
-24. As a system, I want to process trip intentions asynchronously so that the platform remains responsive under load.
-25. As a system, I want to implement distributed locking for driver assignments so that multiple passengers cannot book the same driver simultaneously.
-26. As a system, I want to manage order state transitions using finite state machines so that trip workflows are consistent and reliable.
-27. As a system, I want to persist trip and user data reliably so that information is not lost during system failures.
-28. As a system, I want to route API requests through a gateway so that microservices can be managed centrally.
-29. As a system, I want to implement circuit breakers for service calls so that cascading failures are prevented.
-30. As a system, I want to provide service discovery capabilities so that microservices can locate each other dynamically.
+1. As a driver, I want to register my account so that I can start offering rides on the platform.
+2. As a driver, I want to update my current location so that passengers can find me when I'm available.
+3. As a driver, I want to set my status as available or unavailable so that I only receive ride requests when I'm ready to work.
+4. As a driver, I want to receive ride requests from nearby passengers so that I can choose which rides to accept.
+5. As a driver, I want to confirm or decline incoming ride requests so that I have control over my workload.
+6. As a driver, I want to view passenger pickup and destination locations so that I can plan my route efficiently.
+7. As a driver, I want to update my status during a ride so that the system knows I'm occupied.
+8. As a driver, I want to complete a ride and receive payment confirmation so that I can earn money for my service.
+9. As a passenger, I want to register my account so that I can request rides on the platform.
+10. As a passenger, I want to submit a ride request with pickup and destination locations so that I can get transportation.
+11. As a passenger, I want to see available drivers nearby so that I know if rides are available in my area.
+12. As a passenger, I want to receive confirmation when a driver accepts my ride request so that I know my ride is arranged.
+13. As a passenger, I want to track my matched driver's location so that I know when they will arrive.
+14. As a passenger, I want to modify my destination during a ride so that I can handle changes in my plans.
+15. As a passenger, I want to receive fare calculation after the ride so that I know the cost of my trip.
+16. As a passenger, I want to rate and review my driver so that I can provide feedback on service quality.
+17. As a system administrator, I want to monitor service health through distributed tracing so that I can identify performance issues.
+18. As a system administrator, I want to view real-time system metrics so that I can ensure platform reliability.
+19. As a system administrator, I want to manage user accounts so that I can handle user support requests.
+20. As a system administrator, I want to configure service routing through the API gateway so that I can manage traffic distribution.
+21. As the system, I want to automatically match passengers with nearby available drivers so that ride requests are fulfilled efficiently.
+22. As the system, I want to implement distributed locking for driver assignments so that multiple passengers don't get matched with the same driver.
+23. As the system, I want to manage ride orders through state machines so that order workflows are properly controlled.
+24. As the system, I want to store driver positions in Redis so that location queries are fast and efficient.
+25. As the system, I want to use message queues for asynchronous processing so that the platform remains responsive.
+26. As the system, I want to implement circuit breakers for service calls so that failures don't cascade across the platform.
+27. As the system, I want to provide service discovery through Eureka so that microservices can find each other dynamically.
+28. As the system, I want to handle ride cancellations gracefully so that both drivers and passengers can cancel when needed.
+29. As the system, I want to track ride states from request to completion so that order progress is properly managed.
+30. As the system, I want to validate user permissions for each operation so that only authorized actions are performed.
