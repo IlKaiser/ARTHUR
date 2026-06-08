@@ -1,242 +1,137 @@
-# ARTHUR — Architecture Through Hybrid UML Reasoning
+# ARTHUR
 
-ARTHUR is a research framework that automatically generates **PlantUML component diagrams** from natural-language project requirements (PRDs). It uses multi-agent LLM pipelines (via the OpenHands SDK) to extract microservice architectures and render them as structured UML diagrams, then evaluates the quality of those diagrams against ground-truth references.
+This repository provides ARTHUR (Architecture Refactoring Through Hybrid UML Reasoning): an automated scaffolding and project generation framework powered by LLM agents. Using the `openhands` SDK, it orchestrates AI agents to autonomously construct backend services (Java Spring Boot or Python), modern frontends, and comprehensive test suites based on simple text descriptions.
 
 ## Overview
 
-Given a project's `input.txt` (system description + user stories), ARTHUR:
+The core of the system resides in the `src/` directory, orchestrating agent execution across multiple projects defined in the `projects/` folder. It reads project requirements, delegates tasks to specialized LLM agents, and tracks the cost and execution time of each generation cycle.
 
-1. **Extracts** the microservice architecture into a structured `architecture.json`
-2. **Renders** it as a PlantUML component diagram (`component_diagram.puml`) + Markdown summary
-3. **Evaluates** the diagram against a ground-truth reference using structural metrics and an LLM-as-a-judge
+### Key Components
+
+- **`src/main.py`**: The primary entry point. It scans the `projects/` directory, reads project descriptions from `desc.txt` files, and triggers the agent sequence for each valid project. It maintains an execution log (`execution_report.csv`) to track runtimes and API costs.
+- **`app.py`**: A Streamlit Web GUI orchestrator that provides a visual dashboard for the configuration of API keys, model parameters, and dynamic backend generation inputs (.xmp models or Java DAOs).
+- **`src/agent.py`**: Defines the `openhands` agent configurations and workflows. It orchestrates three generation phases: Backend, Frontend, and Tests.
+- **`src/aggregate_tests.py`**: A utility script that traverses all generated projects to locate test reports (both custom JSON reports and standard JUnit XML Surefire reports). It outputs a consolidated, easy-to-read summary of test results and pass rates across all projects.
 
 ## Project Structure
 
 ```text
-ARCHILLMv2/
+ARTHUR/
 ├── src/
-│   ├── diagram_agent.py       # Two-agent pipeline: Extractor → Renderer (→ Syntax Fixer)
-│   ├── prompt.py              # Prompt templates + microservice pattern knowledge base
-│   ├── effort_router.py       # EffortRouter: routes turns between primary/secondary LLM
-│   ├── local_llm.py           # Local inference helpers (Ollama / HuggingFace TGI / vLLM)
-│   └── main.py                # Batch CLI over dataset/student_projects/
-├── Evaluation/
-│   ├── metrics_calculator.py  # Node F1, Edge F1, GED, Boundary Accuracy
-│   ├── llm_judge.py           # LLM alignment judge (matched pairs, boundary correctness)
-│   └── arch_scorer.py         # LLM rubric scorer (completeness, accuracy, rationality, readability)
-├── app.py                     # Streamlit GUI (project picker, live logs, eval dashboard)
-├── run_headless.py            # Headless batch runner with CSV reporting + charts
-├── repo_to_puml.py            # Bootstrap: fetch GitHub repos → generate input.txt / diagram.puml
-├── dataset/student_projects/  # Input dataset (one folder per project, contains input.txt + ref.wsd)
-├── MicroserviceDataset/       # Dataset built from GitHub repos via repo_to_puml.py
-├── run/                       # Generated outputs (component_diagram.puml, architecture.json, …)
-├── Dockerfile                 # Ubuntu 22.04 + Miniconda + env_name conda env
-├── docker-compose.yml         # Streamlit UI + headless runner + Laminar telemetry stack
+│   ├── main.py                # Main orchestrator script
+│   ├── agent.py               # AI Agent definitions and task delegation
+│   ├── prompt.py              # Prompt templates for generation
+│   └── aggregate_tests.py     # Aggregates test results across projects
+├── app.py                     # Streamlit frontend application
+├── Dockerfile                 # Base image wrapping all openhands dependencies
+├── docker-compose.yml         # Compose configuration exposing port 8501
+├── projects/                  # Directory containing distinct projects
+│   ├── [project_name]/        # Individual project folder
+│   │   └── desc.txt           # Natural language description of the project
+│   └── ...
 ├── environment.yml            # Conda environment definition
-└── headless_report.csv        # Auto-generated evaluation report
+└── execution_report.csv       # Automatically generated runtime and cost logs
 ```
 
 ## Getting Started
 
 ### Prerequisites
 
-- [Conda](https://docs.conda.io/en/latest/) or Docker
-- An LLM API key (Anthropic, OpenAI-compatible, or a local Ollama/vLLM server)
+You need [Conda](https://docs.conda.io/en/latest/) installed on your machine.
+Ensure you have set the appropriate environment variables for the LLM (e.g., `LLM_API_KEY` for Anthropic/Claude). You can define these in a `.env` file at the root of the project.
 
-### Environment Variables
+### Setup & Usage
 
-Copy `.env.template` to `.env` and fill in:
+You can run the application directly from your local Conda environment, or via Docker (Highly Recommended).
 
-```bash
-# Primary LLM for diagram generation
-LLM_API_KEY=<your-key>
-LLM_MODEL=anthropic/claude-sonnet-4-5-20250929   # any LiteLLM-compatible model string
-LLM_BASE_URL=                                     # leave blank for cloud; set for local/proxy
-
-# Secondary LLM (used by EffortRouter in multi-agent mode)
-SECONDARY_LLM_API_KEY=<your-key>
-SECONDARY_LLM_MODEL=openhands/devstral-medium-2507
-
-# LLM-as-a-judge (evaluation only)
-LLM_JUDGE_KEY=<your-key>
-LLM_JUDGE_URL=https://api.openai.com/v1
-JUDGE_MODEL=gpt-4o
-
-# Laminar observability (optional)
-LMNR_PROJECT_API_KEY=
-```
-
-### Option A: Docker Compose (Recommended)
+#### Option A: Docker Compose (Recommended Setup)
+Docker safely encapsulates the Java, Maven, Node.js, and Conda dependencies required for the OpenHands AI agents to autonomously build and compile applications without affecting your host system.
 
 ```bash
-docker compose build
-docker compose up -d          # starts Streamlit UI + Laminar stack
+docker-compose build
+docker-compose up
 ```
+*Note: This will securely spin up the Python environment and instantly launch the Streamlit frontend. Open your browser to `http://localhost:8501` to view and use the application.*
 
-- **Streamlit UI**: `http://localhost:8501`
-- **Laminar traces**: `http://localhost:5667`
-
-### Option B: Local Conda
+#### Option B: Local Conda Environment Setup
+Create and activate the conda environment:
 
 ```bash
 conda env create -f environment.yml
+# Please swap "env_name" for your specific local active environment if developing
 conda activate env_name
+```
+
+**1. Streamlit Dashboard (GUI)**
+The easiest way to orchestrate generation manually is using the new Streamlit frontend:
+```bash
 streamlit run app.py
 ```
+This handles dynamic file uploads (models, DAOs, code), live agent terminal stdout tracking, and bundles a downloadable `.zip` file of the result.
 
----
+**2. Generating Projects (CLI)**
 
-## Usage
-
-### Streamlit GUI
-
-```bash
-streamlit run app.py          # or: docker compose up agent-orchestrator
-```
-
-Select a project, optionally enable **Multi-Agent (EffortRouter)** or **Validation Agent**, then click **Run Diagram Pipeline**. The sidebar also has a **⚡ Use Local Model** toggle for Ollama/HuggingFace inference.
-
-### Headless Batch Runner
-
-`run_headless.py` processes an entire dataset directory, writes results to a CSV, and optionally generates evaluation charts.
+To run the agent orchestrator broadly across all projects defined in the `projects/` folder:
 
 ```bash
-# Basic: generate diagrams for all projects
-python run_headless.py --dataset dataset/student_projects --output ./run
-
-# With evaluation (structural metrics + LLM judge)
-python run_headless.py --dataset dataset/student_projects --output ./run --eval
-
-# Evaluate only (skip generation, re-use existing outputs)
-python run_headless.py --dataset dataset/student_projects --output ./run \
-  --eval-only --metrics all
-
-# Run LLM judge only (preserves existing structural metrics in CSV)
-python run_headless.py --dataset dataset/student_projects --output ./run \
-  --eval-only --metrics judge
-
-# Single project
-python run_headless.py --dataset dataset/student_projects --output ./run \
-  --project my-project --eval
-
-# Generate charts from an existing report
-python run_headless.py --charts-only --report headless_report.csv
+python src/main.py
 ```
+*Note: `main.py` contains a `SKIP_LIST` array. Projects listed there will be bypassed during execution.*
 
-**Key flags:**
+**2. Aggregating Test Results**
 
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--dataset` | `MicroserviceDataset` | Dataset directory |
-| `--output` | `./run` | Output directory for generated files |
-| `--report` | `headless_report.csv` | CSV report path |
-| `--max-cost` | `50.0` | Stop when pipeline cost exceeds this ($) |
-| `--eval` | off | Run evaluation after generation |
-| `--eval-only` | off | Skip generation, only run evaluation |
-| `--metrics` | `all` | `ged`, `structural`, `judge`, or `all` |
-| `--multi-agent` | off | Enable EffortRouter delegation |
-| `--skip-existing` | off | Skip projects that already have outputs |
-| `--force` | off | Regenerate even if outputs exist |
-| `--visualize` | off | Generate charts after run |
-
-### Docker Compose — Headless Runner
+Once projects and their tests have been generated and executed, you can view a consolidated summary of the test results:
 
 ```bash
-# Default run (all projects, cloud LLM from .env)
-docker compose run --rm headless
-
-# With evaluation and multi-agent
-HEADLESS_EXTRA_ARGS="--eval --metrics all --multi-agent" docker compose run --rm headless
-
-# Ollama local inference (Ollama running on host)
-LOCAL_BACKEND=ollama LOCAL_MODEL=qwen2.5-coder:32b \
-  LOCAL_BASE_URL=http://host.docker.internal:11434 \
-  docker compose run --rm headless
+python src/aggregate_tests.py
 ```
 
-### Local Model Inference
+This will print a tabular summary of total tests, passed tests, failed tests, and the overall pass rate for each project.
 
-Both the CLI and the Streamlit sidebar support local inference via **Ollama** or **HuggingFace TGI / vLLM**:
+## Laminar Telemetry Integration
+
+ARTHUR supports [Laminar](https://www.lmnr.ai/) for observability and tracing of OpenHands agent executions. The Docker Compose setup automatically connects to a locally running self-hosted Laminar instance.
+
+### Setup
+
+The full Laminar stack (Postgres, ClickHouse, Quickwit, query-engine, frontend, app-server) is included in `docker-compose.yml` and starts automatically alongside the agent orchestrator:
 
 ```bash
-# Ollama
-python run_headless.py --dataset dataset/student_projects --output ./run \
-  --local-backend ollama --local-model qwen2.5-coder:32b
-
-# vLLM / HuggingFace TGI
-python run_headless.py --dataset dataset/student_projects --output ./run \
-  --local-backend huggingface \
-  --local-model mistralai/Mistral-7B-Instruct-v0.3 \
-  --local-url http://localhost:8080
+docker-compose up -d
 ```
 
-> Local models run with `native_tool_calling=False` and `temperature=0.7`. The evaluation judge always uses the cloud LLM configured via `LLM_JUDGE_KEY`.
+This starts:
+- **Laminar Frontend (UI)**: `http://localhost:5667`
+- **Laminar App Server (OTLP/gRPC)**: ports 8000-8002
+- **ARTHUR Streamlit Dashboard**: `http://localhost:8501`
 
----
+### Configuration
 
-## Dataset Bootstrap — `repo_to_puml.py`
-
-Automatically build a dataset from GitHub repositories:
+1. Start the stack: `docker-compose up -d`
+2. Open the Laminar UI at `http://localhost:5667`
+3. Create a project and copy your **Project API Key**
+4. Set the key in your `.env` file:
+5. Put the key inside `patches/laminar.py` at line 74
 
 ```bash
-# Generate diagram + requirements.txt for a repo
-python repo_to_puml.py https://github.com/org/repo
-
-# Generate input.txt in PRD format (SYSTEM DESCRIPTION + USER STORIES)
-python repo_to_puml.py --input-txt https://github.com/org/repo
-
-# Generate ONLY input.txt (skip diagram generation)
-python repo_to_puml.py --input-txt-only https://github.com/org/repo
-
-# Process a list of repos from a file
-python repo_to_puml.py --input-txt-only --file repos.txt --out ./MicroserviceDataset
+LMNR_PROJECT_API_KEY=<your-project-api-key>
 ```
 
-The generated `input.txt` follows the format expected by the diagram pipeline:
+5. Restart the orchestrator to pick up the key: `docker-compose restart agent-orchestrator`
+
+### How It Works
+
+The `docker-compose.yml` runs Laminar and ARTHUR on the same Docker network. A patched `Laminar.initialize()` (`patches/laminar.py`) explicitly passes `base_url` and `grpc_port` from the `LMNR_BASE_URL` environment variable:
 
 ```
-# SYSTEM DESCRIPTION:
-<paragraph describing the system>
-
-# USER STORIES:
-1. As a <role>, I want <capability> so that <benefit>.
-2. ...
+LMNR_BASE_URL=http://lmnr-app-server:8002
 ```
 
-Requires `ANTHROPIC_API_KEY` and optionally `GITHUB_TOKEN` (raises rate limit from 60 → 5000 req/h).
+Without this patch, the `lmnr` SDK defaults to `https://api.lmnr.ai:8443` (Laminar cloud).
 
----
+### Viewing Traces
 
-## Evaluation
-
-ARTHUR evaluates generated diagrams on two axes:
-
-**Structural metrics** (computed via LLM alignment + graph comparison):
-- **Node F1** — precision/recall of matched microservice nodes
-- **Edge F1** — precision/recall of matched dependency edges
-- **GED** — Graph Edit Distance (normalised)
-- **Boundary Accuracy** — fraction of nodes placed in the correct architectural boundary
-
-**LLM Judge scores** (0–10 rubric via `arch_scorer.py`):
-- **Completeness** — coverage of functional requirements
-- **Accuracy** — correctness of architectural decisions
-- **Rationality** — coherence of design choices
-- **Readability** — clarity and navigability of the diagram
-
-Results are written to `headless_report.csv` and visualised as bar charts + a radar chart (`--visualize`).
-
----
-
-## Laminar Telemetry (Optional)
-
-The `docker-compose.yml` includes a self-hosted [Laminar](https://www.lmnr.ai/) stack for tracing agent executions.
-
-```bash
-docker compose up -d
-```
-
-1. Open `http://localhost:5667`, create a project, copy the **Project API Key**
-2. Add to `.env`: `LMNR_PROJECT_API_KEY=<key>`
-3. Restart: `docker compose restart agent-orchestrator`
-
-View full agent traces, LLM call latencies, token counts, and tool invocations at `http://localhost:5667`.
+After running a generation task, open `http://localhost:5667` and navigate to your project's **Traces** tab to see:
+- Full agent execution traces
+- Individual LLM call latencies and token counts
+- Tool invocation details and outputs
