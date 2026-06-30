@@ -107,6 +107,23 @@ def test_save_metrics_writes_json_and_appends_csv(tmp_path):
     assert {r["k"] for r in rows} == {"1", "2"}
 
 
+def test_save_metrics_records_per_project_generation_time(tmp_path):
+    samples = [_sample(True, {"at": True})]
+    m = aggregate_metrics("easybank", "easybank_r1", samples, [AT], ks=(1,))
+    paths = save_metrics(
+        m, samples, [AT], results_dir=tmp_path,
+        generation_seconds_total=42.0, per_sample_seconds=[20.0, 22.0],
+    )
+    js = json.loads(paths["json"].read_text())
+    assert js["generation_seconds_total"] == pytest.approx(42.0)
+    assert js["generation_seconds_mean"] == pytest.approx(21.0)
+    assert js["per_sample_generation_seconds"] == [20.0, 22.0]
+    # the per-project time is also surfaced on every summary CSV row
+    with paths["csv"].open() as f:
+        rows = list(csv.DictReader(f))
+    assert all(float(r["generation_seconds"]) == pytest.approx(42.0) for r in rows)
+
+
 def test_save_metrics_is_append_only_and_isolated(tmp_path):
     s1 = [_sample(True, {"at": True})]
     m1 = aggregate_metrics("p", "p_r1", s1, [AT], ks=(1,))
@@ -285,6 +302,36 @@ def test_evaluate_project_can_enable_frontend(tmp_path):
         create_frontend=True,
     )
     assert seen_kwargs[0].get("create_frontend") is True
+
+
+def test_evaluate_project_tracks_per_project_generation_time(tmp_path):
+    testcases = tmp_path / "tc.html"
+    testcases.write_text("<b>All-Transitions (AT)</b>")
+
+    # deterministic clock: start/end pair per generated sample
+    ticks = iter([0.0, 5.0, 5.0, 12.0])
+
+    def fake_clock():
+        return next(ticks)
+
+    def fake_run(prompt, run_dir, **kwargs):
+        test_dir = tmp_path / run_dir / "test"
+        test_dir.mkdir(parents=True, exist_ok=True)
+        report = {"criteria": [{"name": "All-transitions", "abbr": "AT",
+                                "test_cases": [{"id": "AT::a", "passed": True}]}]}
+        (test_dir / "report.json").write_text(json.dumps(report))
+        return 1.0
+
+    m = evaluate_project(
+        title="p", desc="d", num_samples=2, ks=(1,),
+        run_fn=fake_run, testcases_path=testcases,
+        run_root=tmp_path, results_dir=tmp_path / "results",
+        clock=fake_clock,
+    )
+    js = json.loads((tmp_path / "results" / "p" / f"{m.run_id}.json").read_text())
+    assert js["per_sample_generation_seconds"] == [5.0, 7.0]
+    assert js["generation_seconds_total"] == pytest.approx(12.0)
+    assert js["generation_seconds_mean"] == pytest.approx(6.0)
 
 
 def test_evaluate_project_respects_max_total_cost(tmp_path):

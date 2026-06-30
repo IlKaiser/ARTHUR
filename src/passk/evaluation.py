@@ -96,6 +96,7 @@ _CSV_FIELDS = [
     "pass_at_k",
     "pass_hat_k",
     "num_passing_samples",
+    "generation_seconds",
     "timestamp",
 ]
 
@@ -113,10 +114,20 @@ def save_metrics(
     samples: Sequence[SampleResult],
     criteria: Sequence[Criterion],
     results_dir: str | Path = "results",
+    generation_seconds_total: float = 0.0,
+    per_sample_seconds: Optional[Sequence[float]] = None,
 ) -> Mapping[str, Path]:
-    """Write the per-run JSON and append summary rows to the shared CSV."""
+    """Write the per-run JSON and append summary rows to the shared CSV.
+
+    ``generation_seconds_total`` is this project's wall-clock generation time for
+    the run; ``per_sample_seconds`` is the per-sample breakdown (0.0 for reused
+    or skipped samples).
+    """
     results_dir = Path(results_dir)
     ks = metrics.ks
+    per_sample_seconds = list(per_sample_seconds or [])
+    generated = [t for t in per_sample_seconds if t > 0.0]
+    generation_seconds_mean = (sum(generated) / len(generated)) if generated else 0.0
 
     project_dir = results_dir / metrics.project
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -130,6 +141,9 @@ def save_metrics(
         "num_samples": metrics.num_samples,
         "ks": list(ks),
         "timestamp": metrics.timestamp,
+        "generation_seconds_total": round(generation_seconds_total, 3),
+        "generation_seconds_mean": round(generation_seconds_mean, 3),
+        "per_sample_generation_seconds": [round(t, 3) for t in per_sample_seconds],
         "application": _level_to_dict(metrics.application, ks),
         "test": _level_to_dict(metrics.test, ks),
         "per_sample_app_passed": [s.app_passed for s in samples],
@@ -159,6 +173,7 @@ def save_metrics(
                         "pass_at_k": round(level.pass_at_k[k], 6),
                         "pass_hat_k": round(level.pass_hat_k[k], 6),
                         "num_passing_samples": round(level.num_passing_samples, 4),
+                        "generation_seconds": round(generation_seconds_total, 3),
                         "timestamp": metrics.timestamp,
                     }
                 )
@@ -196,6 +211,8 @@ def evaluate_project(
     max_total_cost: float = DEFAULT_MAX_TOTAL_COST,
     resume_run_id: Optional[str] = None,
     create_frontend: bool = False,
+    clock: Callable[[], float] = time.time,
+    enable_telemetry: bool = False,
     **run_kwargs,
 ) -> ProjectMetrics:
     """Run ``num_samples`` fully isolated generations and aggregate the metrics.
@@ -209,6 +226,12 @@ def evaluate_project(
     to reuse that run's directory: samples that already have a valid
     ``report.json`` are reused for free and only the missing ones are generated.
     """
+    # Must run before openhands is imported (it inits Laminar at import time).
+    if not enable_telemetry:
+        from src.telemetry import disable_telemetry
+
+        disable_telemetry()
+
     if run_fn is None:
         from src.agent import run as run_fn  # lazy import: avoids LLM deps in tests
     from src.prompt import Prompt
@@ -232,9 +255,11 @@ def evaluate_project(
     print(f"requested samples: {num_samples}   k in {tuple(ks)}")
     print(f"test universe    : {len(criteria)} criteria from {tc_path.name}")
     print(f"frontend         : {'generated' if create_frontend else 'SKIPPED (not scored)'}")
+    print(f"telemetry        : {'enabled' if enable_telemetry else 'DISABLED'}")
     print(f"cost cap         : ${max_total_cost:.2f} (this session)")
 
     samples: list[SampleResult] = []
+    per_sample_seconds: list[float] = []
     accumulated_cost = 0.0
     for i in range(num_samples):
         run_dir = Path(run_root) / title / run_id / f"sample_{i}"
@@ -250,6 +275,7 @@ def evaluate_project(
                 f"| app={verdict} ({existing.passed}/{existing.total} cases)"
             )
             samples.append(existing)
+            per_sample_seconds.append(0.0)  # not generated this run
             continue
 
         if accumulated_cost >= max_total_cost:
@@ -259,13 +285,14 @@ def evaluate_project(
                 f"resume_run_id={run_id} (counts as a failing sample for now)"
             )
             samples.append(existing)  # missing/failing result
+            per_sample_seconds.append(0.0)
             continue
 
         print(
             f"\n[{title}] Sample {i + 1}/{num_samples} starting — "
             f"isolated dir: {run_dir}"
         )
-        start = time.time()
+        start = clock()
         try:
             # Frontend is never scored by pass@k, so it is skipped by default
             # to avoid wasting generation cost on the full test run.
@@ -276,13 +303,15 @@ def evaluate_project(
             logger.exception("Sample %d/%d crashed: %s", i + 1, num_samples, exc)
             print(f"[{title}] Sample {i + 1}/{num_samples} CRASHED: {exc}")
             samples.append(parse_report(report_path))
+            per_sample_seconds.append(clock() - start)
             continue
 
+        elapsed = clock() - start
         accumulated_cost += float(cost or 0.0)
         result = parse_report(report_path)
         samples.append(result)
+        per_sample_seconds.append(elapsed)
         verdict = "PASS" if result.app_passed else "FAIL"
-        elapsed = time.time() - start
         print(
             f"[{title}] Sample {i + 1}/{num_samples} done in {elapsed:.1f}s | "
             f"cost ${float(cost or 0.0):.4f} | app={verdict} "
@@ -290,10 +319,19 @@ def evaluate_project(
             f"accumulated ${accumulated_cost:.4f}/${max_total_cost:.2f}"
         )
 
+    generation_seconds_total = sum(per_sample_seconds)
     print(f"\n[{title}] Aggregating metrics over {len(samples)} samples...")
     metrics = aggregate_metrics(title, run_id, samples, criteria, ks)
-    paths = save_metrics(metrics, samples, criteria, results_dir=results_dir)
+    paths = save_metrics(
+        metrics, samples, criteria, results_dir=results_dir,
+        generation_seconds_total=generation_seconds_total,
+        per_sample_seconds=per_sample_seconds,
+    )
     _print_metrics_summary(metrics)
+    print(
+        f"[{title}] Generation time: {generation_seconds_total:.1f}s total over "
+        f"{num_samples} samples"
+    )
     print(f"[{title}] Wrote {paths['json']}")
     print(f"[{title}] Appended summary rows to {paths['csv']}")
     return metrics

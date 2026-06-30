@@ -65,6 +65,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--with-frontend", action="store_true",
         help="Also generate the frontend (off by default; it is never scored).",
     )
+    parser.add_argument(
+        "--with-telemetry", action="store_true",
+        help="Keep Laminar/OTEL telemetry on (off by default for eval runs).",
+    )
     return parser
 
 
@@ -118,6 +122,7 @@ def main(
             results_dir=args.results_dir,
             max_total_cost=args.max_total_cost,
             create_frontend=args.with_frontend,
+            enable_telemetry=args.with_telemetry,
             use_multi_agent=use_multi_agent,
         )
     return 0

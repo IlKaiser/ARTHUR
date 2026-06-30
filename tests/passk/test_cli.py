@@ -92,6 +92,22 @@ def test_main_with_frontend_flag_enables_it(tmp_path):
     assert calls[0]["create_frontend"] is True
 
 
+def test_main_disables_telemetry_by_default(tmp_path):
+    pdir = _make_projects(tmp_path, ["easybank"])
+    calls = []
+    main(["--project", "easybank", "--projects-dir", str(pdir)],
+         evaluate=lambda **k: calls.append(k))
+    assert calls[0]["enable_telemetry"] is False
+
+
+def test_main_with_telemetry_flag_enables_it(tmp_path):
+    pdir = _make_projects(tmp_path, ["easybank"])
+    calls = []
+    main(["--project", "easybank", "--with-telemetry", "--projects-dir", str(pdir)],
+         evaluate=lambda **k: calls.append(k))
+    assert calls[0]["enable_telemetry"] is True
+
+
 def test_main_resume_passes_run_id(tmp_path):
     pdir = _make_projects(tmp_path, ["easybank"])
     calls = []
