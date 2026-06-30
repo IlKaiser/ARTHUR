@@ -200,6 +200,22 @@ def test_save_metrics_records_per_project_generation_time(tmp_path):
     assert all(float(r["generation_seconds"]) == pytest.approx(42.0) for r in rows)
 
 
+def test_save_metrics_records_cost(tmp_path):
+    samples = [_sample(True, {"at": True})]
+    m = aggregate_metrics("easybank", "easybank_r1", samples, [AT], ks=(1,))
+    paths = save_metrics(
+        m, samples, [AT], results_dir=tmp_path,
+        cost_total=3.5, per_sample_cost=[2.0, 1.5],
+    )
+    js = json.loads(paths["json"].read_text())
+    assert js["cost_total"] == pytest.approx(3.5)
+    assert js["cost_mean"] == pytest.approx(1.75)
+    assert js["per_sample_cost"] == [2.0, 1.5]
+    with paths["csv"].open() as f:
+        rows = list(csv.DictReader(f))
+    assert all(float(r["cost"]) == pytest.approx(3.5) for r in rows)
+
+
 def test_save_metrics_is_append_only_and_isolated(tmp_path):
     s1 = [_sample(True, {"at": True})]
     m1 = aggregate_metrics("p", "p_r1", s1, [AT], ks=(1,))
@@ -441,6 +457,29 @@ def test_evaluate_project_fills_only_missing_test(tmp_path):
     assert len(seen) == 1
     assert seen[0]["create_backend"] is False  # reused existing backend
     assert seen[0]["create_test"] is True       # filled the missing test
+
+
+def test_evaluate_project_records_per_sample_cost(tmp_path):
+    testcases = tmp_path / "tc.html"
+    testcases.write_text("<b>All-Transitions (AT)</b>")
+
+    def fake_run(prompt, run_dir, **kwargs):
+        td = tmp_path / run_dir / "test"
+        td.mkdir(parents=True, exist_ok=True)
+        (td / "report.json").write_text(json.dumps(
+            {"criteria": [{"name": "All-transitions", "abbr": "AT",
+                           "test_cases": [{"id": "AT::a", "passed": True}]}]}
+        ))
+        return 2.5  # dollars for this sample
+
+    m = evaluate_project(
+        title="p", desc="d", num_samples=2, ks=(1,),
+        run_fn=fake_run, testcases_path=testcases,
+        run_root=tmp_path, results_dir=tmp_path / "results",
+    )
+    js = json.loads((tmp_path / "results" / "p" / f"{m.run_id}.json").read_text())
+    assert js["per_sample_cost"] == [2.5, 2.5]
+    assert js["cost_total"] == pytest.approx(5.0)
 
 
 def test_evaluate_project_respects_max_total_cost(tmp_path):

@@ -39,6 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--num-samples", type=int, default=5, help="Independent samples per project."
     )
     parser.add_argument(
+        "--num-samples-new", type=int, default=None,
+        help="With --resume-all: samples for projects with no prior run (the "
+        "'missing' applications). Defaults to --num-samples.",
+    )
+    parser.add_argument(
         "--k", type=int, nargs="+", default=[1, 3], help="k values (default: 1 3)."
     )
     parser.add_argument(
@@ -66,6 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--single-agent", action="store_true",
         help="Disable multi-agent delegation in generation.",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=1,
+        help="Evaluate up to N projects in parallel (default 1). Samples within "
+        "a project stay sequential (test depends on backend).",
     )
     parser.add_argument(
         "--with-frontend", action="store_true",
@@ -113,11 +123,12 @@ def main(
         return 0
 
     use_multi_agent = not args.single_agent
-    for title in titles:
+
+    def _run_one(title: str) -> None:
         desc_file = projects_dir / title / "desc.txt"
         if not desc_file.exists():
             print(f"Skipping {title}: desc.txt not found at {desc_file}")
-            continue
+            return
         desc = desc_file.read_text(encoding="utf-8")
         if args.project:
             resume_run_id = args.resume
@@ -125,20 +136,42 @@ def main(
             resume_run_id = latest_run_id(args.run_root, title)
         else:
             resume_run_id = None
-        evaluate(
-            title=title,
-            desc=desc,
-            num_samples=args.num_samples,
-            ks=tuple(args.k),
-            resume_run_id=resume_run_id,
-            projects_dir=str(projects_dir),
-            run_root=args.run_root,
-            results_dir=args.results_dir,
-            max_total_cost=args.max_total_cost,
-            create_frontend=args.with_frontend,
-            enable_telemetry=args.with_telemetry,
-            use_multi_agent=use_multi_agent,
-        )
+        # A "missing" application (no prior run under --resume-all) may use a
+        # smaller sample budget than projects we are resuming.
+        num_samples = args.num_samples
+        if args.resume_all and resume_run_id is None and args.num_samples_new is not None:
+            num_samples = args.num_samples_new
+        try:
+            evaluate(
+                title=title,
+                desc=desc,
+                num_samples=num_samples,
+                ks=tuple(args.k),
+                resume_run_id=resume_run_id,
+                projects_dir=str(projects_dir),
+                run_root=args.run_root,
+                results_dir=args.results_dir,
+                max_total_cost=args.max_total_cost,
+                create_frontend=args.with_frontend,
+                enable_telemetry=args.with_telemetry,
+                use_multi_agent=use_multi_agent,
+            )
+        except Exception:  # one project failing must not kill the others
+            logger.exception("Project %s failed", title)
+
+    workers = max(1, args.workers)
+    if workers == 1 or len(titles) == 1:
+        for title in titles:
+            _run_one(title)
+    else:
+        # Projects are independent (isolated run_dir / results files); the only
+        # shared writable artifact is passk_summary.csv, guarded by a lock in
+        # save_metrics. run() is I/O-bound on the LLM API, so threads suffice.
+        from concurrent.futures import ThreadPoolExecutor
+
+        print(f"Running {len(titles)} projects with up to {workers} parallel workers")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(_run_one, titles))
     return 0
 
 

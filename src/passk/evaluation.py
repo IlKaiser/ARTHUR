@@ -10,6 +10,7 @@ an earlier one's numbers. Generation artifacts go to
 import csv
 import datetime as dt
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -160,8 +161,12 @@ _CSV_FIELDS = [
     "pass_hat_k",
     "num_passing_samples",
     "generation_seconds",
+    "cost",
     "timestamp",
 ]
+
+# Serializes appends to the shared passk_summary.csv across parallel workers.
+_CSV_LOCK = threading.Lock()
 
 
 def _level_to_dict(level: LevelMetrics, ks: Sequence[int]) -> dict:
@@ -179,18 +184,24 @@ def save_metrics(
     results_dir: str | Path = "results",
     generation_seconds_total: float = 0.0,
     per_sample_seconds: Optional[Sequence[float]] = None,
+    cost_total: float = 0.0,
+    per_sample_cost: Optional[Sequence[float]] = None,
 ) -> Mapping[str, Path]:
     """Write the per-run JSON and append summary rows to the shared CSV.
 
     ``generation_seconds_total`` is this project's wall-clock generation time for
     the run; ``per_sample_seconds`` is the per-sample breakdown (0.0 for reused
-    or skipped samples).
+    or skipped samples). ``cost_total`` / ``per_sample_cost`` are the analogous
+    USD spend for the run.
     """
     results_dir = Path(results_dir)
     ks = metrics.ks
     per_sample_seconds = list(per_sample_seconds or [])
     generated = [t for t in per_sample_seconds if t > 0.0]
     generation_seconds_mean = (sum(generated) / len(generated)) if generated else 0.0
+    per_sample_cost = list(per_sample_cost or [])
+    spent = [c for c in per_sample_cost if c > 0.0]
+    cost_mean = (sum(spent) / len(spent)) if spent else 0.0
 
     project_dir = results_dir / metrics.project
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -207,6 +218,9 @@ def save_metrics(
         "generation_seconds_total": round(generation_seconds_total, 3),
         "generation_seconds_mean": round(generation_seconds_mean, 3),
         "per_sample_generation_seconds": [round(t, 3) for t in per_sample_seconds],
+        "cost_total": round(cost_total, 6),
+        "cost_mean": round(cost_mean, 6),
+        "per_sample_cost": [round(c, 6) for c in per_sample_cost],
         "application": _level_to_dict(metrics.application, ks),
         "test": _level_to_dict(metrics.test, ks),
         "per_sample_app_passed": [s.app_passed for s in samples],
@@ -216,10 +230,11 @@ def save_metrics(
     json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     csv_path = results_dir / "passk_summary.csv"
-    write_header = not csv_path.exists()
-    with csv_path.open("a", newline="", encoding="utf-8") as f:
+    # The summary CSV is shared across projects; serialize appends so parallel
+    # workers (cli --workers N) cannot interleave/corrupt rows.
+    with _CSV_LOCK, csv_path.open("a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=_CSV_FIELDS)
-        if write_header:
+        if f.tell() == 0:
             writer.writeheader()
         for level_name, level in (
             ("application", metrics.application),
@@ -237,6 +252,7 @@ def save_metrics(
                         "pass_hat_k": round(level.pass_hat_k[k], 6),
                         "num_passing_samples": round(level.num_passing_samples, 4),
                         "generation_seconds": round(generation_seconds_total, 3),
+                        "cost": round(cost_total, 6),
                         "timestamp": metrics.timestamp,
                     }
                 )
@@ -323,6 +339,7 @@ def evaluate_project(
 
     samples: list[SampleResult] = []
     per_sample_seconds: list[float] = []
+    per_sample_cost: list[float] = []
     accumulated_cost = 0.0
     for i in range(num_samples):
         run_dir = Path(run_root) / title / run_id / f"sample_{i}"
@@ -341,6 +358,7 @@ def evaluate_project(
             )
             samples.append(existing)
             per_sample_seconds.append(0.0)  # not generated this run
+            per_sample_cost.append(0.0)
             continue
 
         if accumulated_cost >= max_total_cost:
@@ -351,6 +369,7 @@ def evaluate_project(
             )
             samples.append(parse_report(report_path))  # missing/failing result
             per_sample_seconds.append(0.0)
+            per_sample_cost.append(0.0)
             continue
 
         stages = [s for s, on in (("backend", plan.create_backend),
@@ -375,13 +394,16 @@ def evaluate_project(
             print(f"[{title}] Sample {i + 1}/{num_samples} CRASHED: {exc}")
             samples.append(parse_report(report_path))
             per_sample_seconds.append(clock() - start)
+            per_sample_cost.append(0.0)
             continue
 
         elapsed = clock() - start
-        accumulated_cost += float(cost or 0.0)
+        sample_cost = float(cost or 0.0)
+        accumulated_cost += sample_cost
         result = parse_report(report_path)
         samples.append(result)
         per_sample_seconds.append(elapsed)
+        per_sample_cost.append(sample_cost)
         verdict = "PASS" if result.app_passed else "FAIL"
         print(
             f"[{title}] Sample {i + 1}/{num_samples} done in {elapsed:.1f}s | "
@@ -397,12 +419,15 @@ def evaluate_project(
         metrics, samples, criteria, results_dir=results_dir,
         generation_seconds_total=generation_seconds_total,
         per_sample_seconds=per_sample_seconds,
+        cost_total=accumulated_cost,
+        per_sample_cost=per_sample_cost,
     )
     _print_metrics_summary(metrics)
     print(
         f"[{title}] Generation time: {generation_seconds_total:.1f}s total over "
         f"{num_samples} samples"
     )
+    print(f"[{title}] Cost: ${accumulated_cost:.4f} total this run")
     print(f"[{title}] Wrote {paths['json']}")
     print(f"[{title}] Appended summary rows to {paths['csv']}")
     return metrics

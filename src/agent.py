@@ -65,7 +65,10 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
         base_url=os.getenv("LLM_BASE_URL", None),
         temperature=1.0,
         top_p=0.95,
-        
+        # Maximize prompt caching: cache the (stable) system + context prefix so
+        # repeated turns pay the cache-hit rate instead of full input price.
+        caching_prompt=True,
+        prompt_cache_retention="24h",
         usage_id="agent"
     )
 
@@ -88,6 +91,8 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
         ),
         top_p=0.95,
         native_tool_calling=False,
+        caching_prompt=True,
+        prompt_cache_retention="24h",
     )
 
     # Worker subagents run on the secondary model with the coding tools, but no
@@ -192,6 +197,9 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
             temperature=1.0,
             top_p=0.95,
             timeout=1000,
+            # Sonnet 4.6 test stage: caching turns $3/MTok input into $0.30 on hits.
+            caching_prompt=True,
+            prompt_cache_retention="24h",
             usage_id="agent"
         )
 

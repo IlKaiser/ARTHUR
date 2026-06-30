@@ -21,6 +21,37 @@ def test_parser_defaults():
     assert args.resume is None
 
 
+def test_parser_workers_default_and_custom():
+    assert build_parser().parse_args(["--all"]).workers == 1
+    assert build_parser().parse_args(["--all", "--workers", "8"]).workers == 8
+
+
+def test_main_workers_evaluates_all_titles_concurrently(tmp_path):
+    import threading
+
+    names = [f"p{i}" for i in range(8)]
+    pdir = _make_projects(tmp_path, names)
+    seen = []
+    lock = threading.Lock()
+
+    def fake_eval(**k):
+        with lock:
+            seen.append(k["title"])
+
+    rc = main(["--all", "--workers", "8", "--projects-dir", str(pdir)], evaluate=fake_eval)
+    assert rc == 0
+    assert sorted(seen) == sorted(names)
+
+
+def test_main_workers_one_is_sequential(tmp_path):
+    names = ["a", "b"]
+    pdir = _make_projects(tmp_path, names)
+    seen = []
+    main(["--all", "--workers", "1", "--projects-dir", str(pdir)],
+         evaluate=lambda **k: seen.append(k["title"]))
+    assert seen == ["a", "b"]  # sorted order, sequential
+
+
 def test_parser_custom_k_and_samples():
     args = build_parser().parse_args(
         ["--project", "p", "--num-samples", "8", "--k", "1", "2", "5"]
@@ -135,6 +166,31 @@ def test_main_resume_all_resumes_latest_run_id_per_project(tmp_path):
         evaluate=lambda **k: calls.append(k),
     )
     assert calls[0]["resume_run_id"] == "easybank_20260201-120000"
+
+
+def test_resume_all_uses_num_samples_new_for_fresh_projects(tmp_path):
+    pdir = _make_projects(tmp_path, ["existing", "fresh"])
+    run_root = tmp_path / "run"
+    (run_root / "existing" / "existing_20260101-000000" / "sample_0").mkdir(parents=True)
+    ns = {}
+    main(
+        ["--all", "--resume-all", "--num-samples", "4", "--num-samples-new", "3",
+         "--projects-dir", str(pdir), "--run-root", str(run_root)],
+        evaluate=lambda **k: ns.__setitem__(k["title"], k["num_samples"]),
+    )
+    assert ns["existing"] == 4  # has a prior run_id -> resume at 4
+    assert ns["fresh"] == 3     # never generated -> 3 targets
+
+
+def test_num_samples_new_defaults_to_num_samples(tmp_path):
+    pdir = _make_projects(tmp_path, ["fresh"])
+    ns = {}
+    main(
+        ["--all", "--resume-all", "--num-samples", "5",
+         "--projects-dir", str(pdir), "--run-root", str(tmp_path / "run")],
+        evaluate=lambda **k: ns.__setitem__(k["title"], k["num_samples"]),
+    )
+    assert ns["fresh"] == 5  # no --num-samples-new -> falls back to --num-samples
 
 
 def test_main_resume_all_fresh_when_no_prior_run(tmp_path):
