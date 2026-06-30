@@ -35,6 +35,7 @@ from openhands.tools.preset.default import get_default_tools
 
 from src.prompt import Prompt
 from src.effort_router import EffortRouter
+from src.model_pricing import register_custom_model_pricing
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -42,7 +43,17 @@ load_dotenv()
 
 def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bool = True,
        create_frontend: bool = True, create_test: bool = True, use_spring_boot: bool = True,
-        use_backend_from_description: bool = True, use_multi_agent: bool = False) -> float:
+        use_backend_from_description: bool = True, use_multi_agent: bool = False,
+        run_dir=None) -> float:
+    # When a run_dir is supplied (e.g. by the pass@k evaluator for sample
+    # isolation), rebuild the prompt so every output location points at that
+    # dir. Existing callers pass nothing and keep the legacy `run/{title}`.
+    if run_dir is not None:
+        prompt = Prompt(prompt.title, prompt.desc, run_dir=str(run_dir))
+
+    # Make cost tracking work for custom/gateway models (e.g. kimi-k2.7-code)
+    # that litellm has no built-in price for; otherwise accumulated_cost is $0.
+    register_custom_model_pricing()
     llm = LLM(
         model=os.getenv("LLM_MODEL", "anthropic/claude-sonnet-4-5-20250929"),
         condenser=LLMSummarizingCondenser(                                                                                           

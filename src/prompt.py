@@ -21,7 +21,7 @@ The application domain is described as follows:
 1. List and analyze the files in `projects/{title}/merode_application/src/dao`.
 2. Adapt these DAO files to create a fully functional Spring Boot project with the same logic.
 3. Produce an `openapi.yaml` file accurately describing the REST API.
-4. Save the generated project into a new folder named `backend` inside the working directory `run/{title}`.
+4. Save the generated project into a new folder named `backend` inside the working directory `{run_dir}`.
 
 ## Constraints
 - The project must use Java and Spring Boot.
@@ -47,7 +47,7 @@ The application domain is described as follows:
 1. Analyze the xml conceptual model in `projects/{title}/merode_application/model.xmp`.
 2. Use the proper xml tags to create a fully functional Spring Boot project with the same logic.
 3. Produce an `openapi.yaml` file accurately describing the REST API.
-4. Save the generated project into a new folder named `backend` inside the working directory `run/{title}`.
+4. Save the generated project into a new folder named `backend` inside the working directory `{run_dir}`.
 
 ## Constraints
 - The project must use Java and Spring Boot.
@@ -78,7 +78,7 @@ No pre-existing DAO files or UML/XML model are available. You must derive the fu
    - REST controllers exposing a clean, RESTful API.
    - An in-memory H2 database (or equivalent) for easy out-of-the-box execution.
 4. Produce an `openapi.yaml` file accurately describing every implemented endpoint.
-5. Save the generated project into a new folder named `backend` inside the working directory `run/{title}`.
+5. Save the generated project into a new folder named `backend` inside the working directory `{run_dir}`.
 
 ## Constraints
 - The project must use Java and Spring Boot.
@@ -105,7 +105,7 @@ The application domain is described as follows:
 3. Configure CORS headers to support cross-origin requests for local testing.
 4. Use a port other than 5000 as the default port.
 5. Produce an `openapi.yaml` file accurately describing the REST API.
-6. Save the generated project into a new folder named `backend` inside the working directory `run/{title}`.
+6. Save the generated project into a new folder named `backend` inside the working directory `{run_dir}`.
 
 ## Constraints
 - The project must use Python and Flask.
@@ -127,11 +127,11 @@ The application domain is described as follows:
 {desc}
 
 ## Requirements
-1. Use the `openapi.yaml` file produced by the backend agent inside `run/{title}/backend/` to generate the data models and API services.
+1. Use the `openapi.yaml` file produced by the backend agent inside `{run_dir}/backend/` to generate the data models and API services.
 2. Create a new React project using Vite.
 3. Implement a modern and responsive user interface reflecting the business logic.
 4. Configure the Vite setup (`vite.config.js` or similar) to correctly proxy or communicate with the backend API.
-5. Save the generated project into a new folder named `frontend` inside the working directory `run/{title}`.
+5. Save the generated project into a new folder named `frontend` inside the working directory `{run_dir}`.
 
 ## Constraints
 - Must use React and Vite.
@@ -153,10 +153,28 @@ The application domain is described as follows:
 
 ## Requirements
 1. Extract the test cases from the `projects/{title}/merode_application/{title}_testcases.html` file.
-2. Develop a Java application compatible with Spring Boot that can execute these specific test cases against the generated backend located in the `projects/{title}/backend` folder.
-3. Generate a `report.json` file containing the structured results of the test execution.
+2. Develop a Java application compatible with Spring Boot that can execute these specific test cases against the generated backend located in the `{run_dir}/backend` folder.
+3. Generate a `report.json` file containing the structured results of the test execution. It MUST follow exactly this schema so results can be aligned across runs:
+```json
+{{
+  "project": "{title}",
+  "summary": {{ "total": 42, "passed": 37 }},
+  "criteria": [
+    {{
+      "name": "All-Transitions",
+      "abbr": "AT",
+      "test_cases": [
+        {{ "id": "AT::Account::open_account", "passed": true }}
+      ]
+    }}
+  ]
+}}
+```
+   - Use one object in `criteria` per criterion from the testcases.html (e.g. Create Objects/CO, End Objects/EO, All-Transitions/AT, All-States/AS, ...), copying the criterion's exact `name` and its parenthesized `abbr` from that file.
+   - Every individual test case goes under its criterion's `test_cases` with a stable `id` of the form `"<ABBR>::<case>"` and a boolean `passed`.
+   - `summary.total` and `summary.passed` MUST equal the total number of test cases and the number with `passed: true`.
 4. Generate a `report.html` file that visualizes the results from `report.json`, where are included the test cases and the results, with total and passed tests total and for each criterion.
-5. Save all test artifacts into a new folder named `test` inside the working directory `run/{title}`.
+5. Save all test artifacts into a new folder named `test` inside the working directory `{run_dir}`.
 
 ## Constraints
 - The testing application must be written in Java and compatible with Spring Boot testing frameworks.
@@ -165,30 +183,37 @@ The application domain is described as follows:
 ## Success Criteria
 - The testing application compiles and runs successfully.
 - It correctly executes the extracted test cases against the backend.
-- `report.json` and `report.html` are accurately generated.
+- `report.json` (matching the schema above) and `report.html` are accurately generated.
 """
 
 class Prompt:
-    def __init__(self, title, desc):
+    def __init__(self, title, desc, run_dir=None):
         self.title = title
-        self.desc = desc    
-    
+        self.desc = desc
+        # Output location for this generation. Defaults to the legacy `run/{title}`
+        # so existing callers (app.py, main.py) are unaffected; the pass@k
+        # evaluator passes a per-sample dir to keep samples fully isolated.
+        self.run_dir = run_dir if run_dir is not None else f"run/{title}"
+
+    def _format(self, template):
+        return template.format(title=self.title, desc=self.desc, run_dir=self.run_dir)
+
     def get_backend_prompt(self):
-        return BACKEND_PROMPT.format(title=self.title, desc=self.desc)
-    
+        return self._format(BACKEND_PROMPT)
+
     def get_backend_prompt_python(self):
-        return BACKEND_PROMPT_PYTHON.format(title=self.title, desc=self.desc)
-    
+        return self._format(BACKEND_PROMPT_PYTHON)
+
     def get_frontend_prompt(self):
-        return FRONTEND_PROMPT.format(title=self.title, desc=self.desc)
-    
+        return self._format(FRONTEND_PROMPT)
+
     def get_test_prompt(self):
-        return TEST_PROMPT.format(title=self.title, desc=self.desc)
-    
+        return self._format(TEST_PROMPT)
+
     def get_backend_prompt_only_uml(self):
-        return BACKEND_PROMPT_ONLY_UML.format(title=self.title, desc=self.desc)
+        return self._format(BACKEND_PROMPT_ONLY_UML)
 
     def get_backend_from_description_prompt(self):
-        return BACKEND_FROM_DESCRIPTION_PROMPT.format(title=self.title, desc=self.desc)
+        return self._format(BACKEND_FROM_DESCRIPTION_PROMPT)
 
 
