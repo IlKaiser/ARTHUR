@@ -34,8 +34,8 @@ from openhands.sdk.context.condenser import LLMSummarizingCondenser
 from openhands.tools.preset.default import get_default_tools
 
 from src.prompt import Prompt
-from src.effort_router import EffortRouter
 from src.model_pricing import register_custom_model_pricing
+from src.subagents import register_worker_subagents
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -90,12 +90,25 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
         native_tool_calling=False,
     )
 
-    if use_multi_agent:
-        llm = EffortRouter(
-            usage_id="effort-router",
-            llms_for_routing={"primary": llm, "secondary": secondary_llm},
-        )
+    # Worker subagents run on the secondary model with the coding tools, but no
+    # DelegateTool so they cannot recursively spawn further subagents.
+    worker_tools = [
+        Tool(name=FileEditorTool.name),
+        Tool(name=TaskTrackerTool.name),
+        Tool(name=TerminalTool.name),
+        Tool(name=ApplyPatchTool.name),
+    ]
 
+    if use_multi_agent:
+        # Enable real delegation: the orchestrator keeps the primary model and
+        # spawns subagents (via DelegateTool) that run on the secondary model,
+        # instead of routing a single conversation between models.
+        registered = register_worker_subagents(
+            worker_llm=secondary_llm,
+            agent_cls=Agent,
+            tools=worker_tools,
+        )
+        print(f"--- MULTI_AGENT: worker subagents enabled: {registered or '(already registered)'} ---")
 
     tools = [
         Tool(name=FileEditorTool.name),
@@ -104,7 +117,7 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
         Tool(name=ApplyPatchTool.name),
         Tool(name=DelegateTool.name)
     ]
-       
+
 
     agent = Agent(
         llm=llm,
