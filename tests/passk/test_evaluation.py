@@ -6,9 +6,12 @@ import json
 import pytest
 
 from src.passk.evaluation import (
+    StagePlan,
     aggregate_metrics,
     build_run_id,
     evaluate_project,
+    latest_run_id,
+    plan_sample_stages,
     save_metrics,
 )
 from src.passk.metrics import ProjectMetrics, pass_at_k
@@ -41,6 +44,79 @@ def test_build_run_id_format_and_uniqueness():
 
 
 # --- application-level aggregation ------------------------------------------
+
+
+def _write_report(run_dir, passed=True):
+    td = run_dir / "test"
+    td.mkdir(parents=True, exist_ok=True)
+    (td / "report.json").write_text(json.dumps(
+        {"criteria": [{"name": "All-transitions", "abbr": "AT",
+                       "test_cases": [{"id": "AT::a", "passed": passed}]}]}
+    ))
+
+
+def _make_backend(run_dir):
+    bd = run_dir / "backend"
+    bd.mkdir(parents=True, exist_ok=True)
+    (bd / "App.java").write_text("// generated backend")
+
+
+# --- per-stage fill planning -------------------------------------------------
+
+
+def test_plan_fresh_sample_runs_backend_and_test(tmp_path):
+    plan = plan_sample_stages(tmp_path / "sample_0")
+    assert isinstance(plan, StagePlan)
+    assert plan.reuse is False
+    assert plan.create_backend is True
+    assert plan.create_test is True
+    assert plan.create_frontend is False
+    assert plan.backend_present is False
+
+
+def test_plan_backend_present_test_missing_runs_only_test(tmp_path):
+    rd = tmp_path / "sample_0"
+    _make_backend(rd)  # backend exists, no test report
+    plan = plan_sample_stages(rd)
+    assert plan.reuse is False
+    assert plan.create_backend is False  # reuse existing backend
+    assert plan.create_test is True      # fill the missing test
+    assert plan.backend_present is True
+
+
+def test_plan_valid_report_reuses_whole_sample(tmp_path):
+    rd = tmp_path / "sample_0"
+    _make_backend(rd)
+    _write_report(rd, passed=True)
+    plan = plan_sample_stages(rd)
+    assert plan.reuse is True
+    assert plan.create_backend is False
+    assert plan.create_test is False
+
+
+def test_plan_skips_frontend_when_already_present(tmp_path):
+    rd = tmp_path / "sample_0"
+    (rd / "frontend").mkdir(parents=True)
+    (rd / "frontend" / "index.html").write_text("x")
+    plan = plan_sample_stages(rd, create_frontend=True)
+    assert plan.create_frontend is False  # already there
+    plan2 = plan_sample_stages(tmp_path / "sample_1", create_frontend=True)
+    assert plan2.create_frontend is True  # missing -> build it
+
+
+# --- latest run_id discovery (for restart) -----------------------------------
+
+
+def test_latest_run_id_picks_most_recent(tmp_path):
+    root = tmp_path / "run"
+    for rid in ("easybank_20260101-000000", "easybank_20260201-120000",
+                "easybank_20260115-080000"):
+        (root / "easybank" / rid / "sample_0").mkdir(parents=True)
+    assert latest_run_id(root, "easybank") == "easybank_20260201-120000"
+
+
+def test_latest_run_id_none_when_absent(tmp_path):
+    assert latest_run_id(tmp_path / "run", "easybank") is None
 
 
 def test_app_level_counts_fully_passing_samples():
@@ -332,6 +408,39 @@ def test_evaluate_project_tracks_per_project_generation_time(tmp_path):
     assert js["per_sample_generation_seconds"] == [5.0, 7.0]
     assert js["generation_seconds_total"] == pytest.approx(12.0)
     assert js["generation_seconds_mean"] == pytest.approx(6.0)
+
+
+def test_evaluate_project_fills_only_missing_test(tmp_path):
+    testcases = tmp_path / "tc.html"
+    testcases.write_text("<b>All-Transitions (AT)</b>")
+
+    run_id = "p_fixed"
+    # pre-existing backend (from a prior crashed run), but no test report
+    sample0 = tmp_path / "p" / run_id / "sample_0"
+    (sample0 / "backend").mkdir(parents=True)
+    (sample0 / "backend" / "App.java").write_text("// backend")
+
+    seen = []
+
+    def fake_run(prompt, run_dir, **kwargs):
+        seen.append(kwargs)
+        td = tmp_path / run_dir / "test"
+        td.mkdir(parents=True, exist_ok=True)
+        (td / "report.json").write_text(json.dumps(
+            {"criteria": [{"name": "All-transitions", "abbr": "AT",
+                           "test_cases": [{"id": "AT::a", "passed": True}]}]}
+        ))
+        return 1.0
+
+    evaluate_project(
+        title="p", desc="d", num_samples=1, ks=(1,),
+        run_fn=fake_run, testcases_path=testcases,
+        run_root=tmp_path, results_dir=tmp_path / "results",
+        resume_run_id=run_id,
+    )
+    assert len(seen) == 1
+    assert seen[0]["create_backend"] is False  # reused existing backend
+    assert seen[0]["create_test"] is True       # filled the missing test
 
 
 def test_evaluate_project_respects_max_total_cost(tmp_path):

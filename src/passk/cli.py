@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
-from .evaluation import DEFAULT_MAX_TOTAL_COST, evaluate_project
+from .evaluation import DEFAULT_MAX_TOTAL_COST, evaluate_project, latest_run_id
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Resume a prior run_id (only valid with --project), reusing completed "
         "samples after a recharge.",
+    )
+    parser.add_argument(
+        "--resume-all",
+        action="store_true",
+        help="With --all: resume each project's most recent run_id, filling only "
+        "the missing stages (backend/test) of incomplete samples.",
     )
     parser.add_argument(
         "--skip", nargs="*", default=[], help="Project names to skip with --all."
@@ -93,6 +99,8 @@ def main(
     args = build_parser().parse_args(argv)
     if args.resume and args.all:
         build_parser().error("--resume cannot be combined with --all")
+    if args.resume_all and not args.all:
+        build_parser().error("--resume-all requires --all")
 
     projects_dir = Path(args.projects_dir)
     if not projects_dir.exists():
@@ -111,12 +119,18 @@ def main(
             print(f"Skipping {title}: desc.txt not found at {desc_file}")
             continue
         desc = desc_file.read_text(encoding="utf-8")
+        if args.project:
+            resume_run_id = args.resume
+        elif args.resume_all:
+            resume_run_id = latest_run_id(args.run_root, title)
+        else:
+            resume_run_id = None
         evaluate(
             title=title,
             desc=desc,
             num_samples=args.num_samples,
             ks=tuple(args.k),
-            resume_run_id=args.resume if args.project else None,
+            resume_run_id=resume_run_id,
             projects_dir=str(projects_dir),
             run_root=args.run_root,
             results_dir=args.results_dir,

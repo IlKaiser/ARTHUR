@@ -123,6 +123,36 @@ def test_main_resume_passes_run_id(tmp_path):
     assert calls[0]["resume_run_id"] == "easybank_20260630-120000"
 
 
+def test_main_resume_all_resumes_latest_run_id_per_project(tmp_path):
+    pdir = _make_projects(tmp_path, ["easybank"])
+    run_root = tmp_path / "run"
+    for rid in ("easybank_20260101-000000", "easybank_20260201-120000"):
+        (run_root / "easybank" / rid / "sample_0").mkdir(parents=True)
+    calls = []
+    main(
+        ["--all", "--resume-all", "--projects-dir", str(pdir),
+         "--run-root", str(run_root)],
+        evaluate=lambda **k: calls.append(k),
+    )
+    assert calls[0]["resume_run_id"] == "easybank_20260201-120000"
+
+
+def test_main_resume_all_fresh_when_no_prior_run(tmp_path):
+    pdir = _make_projects(tmp_path, ["easybank"])
+    calls = []
+    main(["--all", "--resume-all", "--projects-dir", str(pdir),
+          "--run-root", str(tmp_path / "run")],
+         evaluate=lambda **k: calls.append(k))
+    assert calls[0]["resume_run_id"] is None  # nothing to resume -> fresh run_id
+
+
+def test_main_resume_all_rejected_without_all(tmp_path):
+    pdir = _make_projects(tmp_path, ["easybank"])
+    with pytest.raises(SystemExit):
+        main(["--project", "easybank", "--resume-all", "--projects-dir", str(pdir)],
+             evaluate=lambda **k: None)
+
+
 def test_main_requires_project_or_all(tmp_path):
     with pytest.raises(SystemExit):
         main(["--num-samples", "2"], evaluate=lambda **k: None)

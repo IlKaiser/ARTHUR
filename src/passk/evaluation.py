@@ -11,6 +11,7 @@ import csv
 import datetime as dt
 import logging
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
@@ -25,9 +26,71 @@ __all__ = [
     "aggregate_metrics",
     "save_metrics",
     "evaluate_project",
+    "StagePlan",
+    "plan_sample_stages",
+    "latest_run_id",
 ]
 
 DEFAULT_MAX_TOTAL_COST = 50.0
+
+
+@dataclass(frozen=True)
+class StagePlan:
+    """Which generation stages a sample still needs (per-stage resume)."""
+
+    reuse: bool            # test report already valid -> skip the sample entirely
+    create_backend: bool
+    create_frontend: bool
+    create_test: bool
+    backend_present: bool
+    test_present: bool
+
+
+def _dir_has_files(path: Path) -> bool:
+    return path.is_dir() and any(path.iterdir())
+
+
+def plan_sample_stages(run_dir: str | Path, create_frontend: bool = False) -> StagePlan:
+    """Decide what to (re)generate for ``run_dir`` based on what's on disk.
+
+    A valid ``test/report.json`` means the sample is complete -> reuse. Otherwise
+    only the missing stages run: an existing non-empty ``backend/`` is kept and
+    just the test (and optionally frontend) is filled in.
+    """
+    run_dir = Path(run_dir)
+    test_present = parse_report(run_dir / "test" / "report.json").valid
+    backend_present = _dir_has_files(run_dir / "backend")
+    frontend_present = _dir_has_files(run_dir / "frontend")
+
+    if test_present:
+        return StagePlan(
+            reuse=True, create_backend=False, create_frontend=False,
+            create_test=False, backend_present=backend_present, test_present=True,
+        )
+    return StagePlan(
+        reuse=False,
+        create_backend=not backend_present,
+        create_frontend=create_frontend and not frontend_present,
+        create_test=True,
+        backend_present=backend_present,
+        test_present=False,
+    )
+
+
+def latest_run_id(run_root: str | Path, title: str) -> Optional[str]:
+    """Return the most recent ``run_id`` directory for ``title`` (or None).
+
+    run_ids are ``{title}_{YYYYMMDD-HHMMSS}`` so lexical max == most recent.
+    Used to resume/fill an interrupted run on restart.
+    """
+    project_dir = Path(run_root) / title
+    if not project_dir.is_dir():
+        return None
+    candidates = [
+        d.name for d in project_dir.iterdir()
+        if d.is_dir() and d.name.startswith(f"{title}_")
+    ]
+    return max(candidates) if candidates else None
 
 
 def build_run_id(project: str, now: Optional[dt.datetime] = None) -> str:
@@ -265,10 +328,12 @@ def evaluate_project(
         run_dir = Path(run_root) / title / run_id / f"sample_{i}"
         report_path = run_dir / "test" / "report.json"
 
-        # Resume / idempotency: reuse a sample that already produced a report
-        # so a recharged re-run never repays for completed work.
-        existing = parse_report(report_path)
-        if existing.valid:
+        # Resume / idempotency: inspect what already exists on disk and only
+        # fill the missing stages (a valid report -> reuse the whole sample;
+        # an existing backend -> regenerate just the test; etc.).
+        plan = plan_sample_stages(run_dir, create_frontend=create_frontend)
+        if plan.reuse:
+            existing = parse_report(report_path)
             verdict = "PASS" if existing.app_passed else "FAIL"
             print(
                 f"[{title}] Sample {i + 1}/{num_samples} REUSED (already on disk) "
@@ -284,20 +349,26 @@ def evaluate_project(
                 f"${max_total_cost:.2f} reached. Recharge and resume with "
                 f"resume_run_id={run_id} (counts as a failing sample for now)"
             )
-            samples.append(existing)  # missing/failing result
+            samples.append(parse_report(report_path))  # missing/failing result
             per_sample_seconds.append(0.0)
             continue
 
+        stages = [s for s, on in (("backend", plan.create_backend),
+                                  ("frontend", plan.create_frontend),
+                                  ("test", plan.create_test)) if on]
+        reused_note = " (backend reused)" if plan.backend_present and not plan.create_backend else ""
         print(
             f"\n[{title}] Sample {i + 1}/{num_samples} starting — "
-            f"isolated dir: {run_dir}"
+            f"filling: {'+'.join(stages)}{reused_note} — isolated dir: {run_dir}"
         )
         start = clock()
         try:
-            # Frontend is never scored by pass@k, so it is skipped by default
-            # to avoid wasting generation cost on the full test run.
             cost = run_fn(
-                prompt, run_dir=run_dir, create_frontend=create_frontend, **run_kwargs
+                prompt, run_dir=run_dir,
+                create_backend=plan.create_backend,
+                create_frontend=plan.create_frontend,
+                create_test=plan.create_test,
+                **run_kwargs,
             )
         except Exception as exc:  # a crashed generation is a failing sample
             logger.exception("Sample %d/%d crashed: %s", i + 1, num_samples, exc)
