@@ -95,7 +95,7 @@ if st.sidebar.button("💾 Save Keys to Environment"):
     st.sidebar.success("Saved dynamically to process environment!")
 
 # Main Content
-st.title("🤖 MultiMultiAgent-ArchiLLM Console")
+st.title("🤖 ARTHUR Console")
 
 if st.button("🚀 Preload 'EasyBank' specific case (Default)"):
     st.session_state["proj_name"] = PRELOAD_TITLE
