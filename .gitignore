@@ -14,6 +14,10 @@ projects/*/*/
 !projects/easybank/*
 run/*
 
+# pass@k evaluation: ignore per-run JSON artifacts, keep the CSV summary tracked
+results/*/
+!results/passk_summary.csv
+
 laminar_spans.csv
 laminar_traces.csv
 traces.csv

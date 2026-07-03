@@ -34,7 +34,8 @@ from openhands.sdk.context.condenser import LLMSummarizingCondenser
 from openhands.tools.preset.default import get_default_tools
 
 from src.prompt import Prompt
-from src.effort_router import EffortRouter
+from src.model_pricing import register_custom_model_pricing
+from src.subagents import register_worker_subagents
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -42,7 +43,17 @@ load_dotenv()
 
 def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bool = True,
        create_frontend: bool = True, create_test: bool = True, use_spring_boot: bool = True,
-        use_backend_from_description: bool = True, use_multi_agent: bool = False) -> float:
+        use_backend_from_description: bool = True, use_multi_agent: bool = False,
+        run_dir=None) -> float:
+    # When a run_dir is supplied (e.g. by the pass@k evaluator for sample
+    # isolation), rebuild the prompt so every output location points at that
+    # dir. Existing callers pass nothing and keep the legacy `run/{title}`.
+    if run_dir is not None:
+        prompt = Prompt(prompt.title, prompt.desc, run_dir=str(run_dir))
+
+    # Make cost tracking work for custom/gateway models (e.g. kimi-k2.7-code)
+    # that litellm has no built-in price for; otherwise accumulated_cost is $0.
+    register_custom_model_pricing()
     llm = LLM(
         model=os.getenv("LLM_MODEL", "anthropic/claude-sonnet-4-5-20250929"),
         condenser=LLMSummarizingCondenser(                                                                                           
@@ -54,7 +65,10 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
         base_url=os.getenv("LLM_BASE_URL", None),
         temperature=1.0,
         top_p=0.95,
-        
+        # Maximize prompt caching: cache the (stable) system + context prefix so
+        # repeated turns pay the cache-hit rate instead of full input price.
+        caching_prompt=True,
+        prompt_cache_retention="24h",
         usage_id="agent"
     )
 
@@ -77,14 +91,29 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
         ),
         top_p=0.95,
         native_tool_calling=False,
+        caching_prompt=True,
+        prompt_cache_retention="24h",
     )
 
-    if use_multi_agent:
-        llm = EffortRouter(
-            usage_id="effort-router",
-            llms_for_routing={"primary": llm, "secondary": secondary_llm},
-        )
+    # Worker subagents run on the secondary model with the coding tools, but no
+    # DelegateTool so they cannot recursively spawn further subagents.
+    worker_tools = [
+        Tool(name=FileEditorTool.name),
+        Tool(name=TaskTrackerTool.name),
+        Tool(name=TerminalTool.name),
+        Tool(name=ApplyPatchTool.name),
+    ]
 
+    if use_multi_agent:
+        # Enable real delegation: the orchestrator keeps the primary model and
+        # spawns subagents (via DelegateTool) that run on the secondary model,
+        # instead of routing a single conversation between models.
+        registered = register_worker_subagents(
+            worker_llm=secondary_llm,
+            agent_cls=Agent,
+            tools=worker_tools,
+        )
+        print(f"--- MULTI_AGENT: worker subagents enabled: {registered or '(already registered)'} ---")
 
     tools = [
         Tool(name=FileEditorTool.name),
@@ -93,7 +122,7 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
         Tool(name=ApplyPatchTool.name),
         Tool(name=DelegateTool.name)
     ]
-       
+
 
     agent = Agent(
         llm=llm,
@@ -168,6 +197,9 @@ def run(prompt: Prompt, create_backend: bool = True, create_backend_only_uml: bo
             temperature=1.0,
             top_p=0.95,
             timeout=1000,
+            # Sonnet 4.6 test stage: caching turns $3/MTok input into $0.30 on hits.
+            caching_prompt=True,
+            prompt_cache_retention="24h",
             usage_id="agent"
         )
 
